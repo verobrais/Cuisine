@@ -109,7 +109,8 @@ main { padding-block: 20px 60px; }
 .day .ddate { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .day.today { border-color: var(--accent); }
 .day.today .ddate::after { content: " · aujourd’hui"; color: var(--accent); font-weight: 600; }
-.slot { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: center; text-align: left; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 10px 14px; min-height: 58px; }
+.slot { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: start; text-align: left; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 12px 14px; min-height: 58px; }
+.slot .mlabel { padding-top: 4px; }
 .slot:hover { background: var(--surface-2); }
 .mlabel { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .mlabel::before { content: ""; width: 8px; height: 8px; border-radius: 3px; background: var(--c); flex: none; }
@@ -121,6 +122,12 @@ main { padding-block: 20px 60px; }
 .mval.empty::before { content: "+ "; }
 .hand { font-family: var(--f-hand); font-size: 22px; line-height: 1.1; font-weight: 500; }
 .lo { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; background: var(--surface-2); color: var(--muted); border-radius: 6px; padding: 1px 6px; margin-right: 4px; vertical-align: 1px; }
+.mitems { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mitems > * + * { border-top: 1px dashed var(--line); padding-top: 4px; }
+.cur { display: grid; gap: 6px; margin-bottom: 14px; }
+.citem { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; background: var(--surface); }
+.citem.sel { border-color: var(--accent); background: var(--accent-soft); }
+.citem .cbody { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0; display: block; }
 .inkimg { display: block; max-width: 100%; max-height: 54px; filter: var(--ink-filter); }
 
 /* Recipes */
@@ -353,7 +360,16 @@ const mealLabel = (k) => MEALS.find((m) => m.k === k)?.label || k;
 function slotParts(key) { const [d, m] = key.split("-"); return { day: +d.slice(1), meal: m }; }
 function slotTitle(key) { const p = slotParts(key); return DAYS[p.day] + " · " + mealLabel(p.meal); }
 const emptyWeek = () => ({ slots: {}, checked: {}, extras: [] });
-const slotVal = (o) => ({ kind: o.kind, recipeId: o.recipeId ?? null, name: o.name ?? null, text: o.text ?? null });
+const slotVal = (o) => ({ id: o.id || ("i" + Math.random().toString(36).slice(2, 9)), kind: o.kind, recipeId: o.recipeId ?? null, name: o.name ?? null, text: o.text ?? null });
+/* A meal slot holds a list of items; older single-item slots are read as a list of one. */
+function slotItems(key, slots) {
+  const v = (slots || S.week?.slots || {})[key];
+  if (!v) return [];
+  if (Array.isArray(v)) return v.filter((x) => x && x.kind);
+  return v.kind ? [{ ...v, id: v.id || "i0" }] : [];
+}
+const inkKey = (key, id) => key + "|" + id;
+function itemName(it) { if (it.kind === "text") return it.text; if (it.kind === "ink") return "note au crayon"; return getRecipe(it.recipeId)?.name || it.name || "recette"; }
 const safePng = (s) => (typeof s === "string" && s.startsWith("data:image/png;base64,") ? s : null);
 const blobUrl = (id) => (typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? "/_blob/" + id : null);
 const getRecipe = (id) => S.recipes.find((r) => r.id === id);
@@ -408,7 +424,7 @@ function localEmit() {
   const w = localDocs["weeks/" + S.weekId];
   S.week = w ? clone(w) : emptyWeek(); S.weekExists = !!w; S.weekLoaded = true;
   S.ink = {};
-  for (const [p, d] of Object.entries(localDocs)) if (p.startsWith("ink/") && d.weekId === S.weekId) S.ink[d.slot] = d.png;
+  for (const [p, d] of Object.entries(localDocs)) if (p.startsWith("ink/") && d.weekId === S.weekId) S.ink[inkKey(d.slot, d.item || "i0")] = d.png;
   S.fridge = localDocs["fridge/main"]?.items || [];
   S.people = localDocs["settings/main"]?.people || 2;
   render();
@@ -437,7 +453,7 @@ function subscribeWeek() {
   }, () => { S.week = S.week || emptyWeek(); S.weekLoaded = true; render(); }));
   weekUnsubs.push(S.db.collection("ink").where("weekId", "==", id).onSnapshot((snap) => {
     if (id !== S.weekId) return;
-    S.ink = {}; snap.docs.forEach((d) => { const x = d.data(); if (x.slot) S.ink[x.slot] = x.png; }); render();
+    S.ink = {}; snap.docs.forEach((d) => { const x = d.data(); if (x.slot) S.ink[inkKey(x.slot, x.item || "i0")] = x.png; }); render();
   }, () => {}));
   render();
 }
@@ -471,7 +487,7 @@ function viewWeek() {
   const mon = fromIso(S.weekId), sun = addDays(mon, 6);
   const today = iso(new Date());
   const w = S.week || emptyWeek();
-  const total = 21, filled = Object.keys(w.slots || {}).filter((k) => w.slots[k]).length;
+  const total = 21, filled = Object.keys(w.slots || {}).filter((k) => slotItems(k).length).length;
   const nItems = S.weekLoaded ? groceryList().items.length : 0;
   const wd = new Date().getDay();
   let tip = "";
@@ -504,14 +520,17 @@ function viewWeek() {
   <p class="stats">${S.weekLoaded ? `${filled} repas prévus sur ${total} · ${nItems} articles sur la liste d’épicerie` : "Chargement de la semaine…"}${filled ? ` · <button class="btn ghost" style="min-height:0;padding:0 4px" data-act="clear-week">Vider la semaine</button>` : ""}</p>
   <div class="days">${days}</div>`;
 }
+function itemHtml(key, it) {
+  if (it.kind === "recipe") return `<span class="mval">${esc(getRecipe(it.recipeId)?.name || it.name || "Recette")}</span>`;
+  if (it.kind === "leftover") return `<span class="mval"><span class="lo">Restes</span>${esc(getRecipe(it.recipeId)?.name || it.name || "")}</span>`;
+  if (it.kind === "text") return `<span class="mval hand">${esc(it.text)}</span>`;
+  if (it.kind === "ink") { const png = safePng(S.ink[inkKey(key, it.id)]); return png ? `<img class="inkimg" alt="Note écrite au crayon" src="${png}">` : `<span class="mval hand">…</span>`; }
+  return "";
+}
 function slotHtml(key) {
-  const v = S.week?.slots?.[key];
-  if (!v) return `<span class="mval empty">Ajouter</span>`;
-  if (v.kind === "recipe") return `<span class="mval">${esc(getRecipe(v.recipeId)?.name || v.name || "Recette")}</span>`;
-  if (v.kind === "leftover") return `<span class="mval"><span class="lo">Restes</span>${esc(getRecipe(v.recipeId)?.name || v.name || "")}</span>`;
-  if (v.kind === "text") return `<span class="mval hand">${esc(v.text)}</span>`;
-  if (v.kind === "ink") { const png = safePng(S.ink[key]); return png ? `<img class="inkimg" alt="Note écrite au crayon" src="${png}">` : `<span class="mval hand">…</span>`; }
-  return `<span class="mval empty">Ajouter</span>`;
+  const items = slotItems(key);
+  if (!items.length) return `<span class="mval empty">Ajouter</span>`;
+  return `<span class="mitems">${items.map((it) => itemHtml(key, it)).join("")}</span>`;
 }
 
 /* Recipes view */
@@ -545,10 +564,11 @@ function recipeCard(r) {
 function groceryList() {
   const w = S.week || emptyWeek();
   const portions = {}, notes = [];
-  for (const [k, v] of Object.entries(w.slots || {})) {
-    if (!v) continue;
-    if ((v.kind === "recipe" || v.kind === "leftover") && v.recipeId) portions[v.recipeId] = (portions[v.recipeId] || 0) + S.people;
-    else if (v.kind === "text" || v.kind === "ink") notes.push(k);
+  for (const k of Object.keys(w.slots || {})) {
+    for (const it of slotItems(k, w.slots)) {
+      if ((it.kind === "recipe" || it.kind === "leftover") && it.recipeId) portions[it.recipeId] = (portions[it.recipeId] || 0) + S.people;
+      else if (it.kind === "text" || it.kind === "ink") notes.push({ k, it });
+    }
   }
   const items = {};
   for (const [rid, p] of Object.entries(portions)) {
@@ -587,7 +607,7 @@ function viewGrocery() {
   const row = (it) => `<label class="gitem ${checked[it.key] ? "done" : ""}"><input type="checkbox" data-check="${esc(it.key)}" ${checked[it.key] ? "checked" : ""}>
     <span class="gtxt">${itemLabel(it) ? `<span class="gq">${esc(itemLabel(it))}</span> ` : ""}${esc(it.name)}${it.from.length ? `<span class="gfrom">${esc(it.from.join(", "))}</span>` : ""}</span>
     ${it.extraId ? `<button class="xdel" data-act="del-extra" data-v="${esc(it.extraId)}" aria-label="Retirer ${esc(it.name)}">×</button>` : (inFridge(it.name) ? `<span class="tag">au frigo</span>` : "<span></span>")}</label>`;
-  const noteHtml = notes.length ? `<div class="notice"><div><b>Repas écrits à la main</b> : leurs ingrédients ne sont pas calculés. Ajoute ce qu’il te faut ci-dessous, ou associe-les à une recette.<br>${notes.map((k) => `<button class="btn ghost" style="min-height:0;padding:2px 0" data-slot="${k}">${esc(slotTitle(k))}${S.week.slots[k].kind === "text" ? " : " + esc(S.week.slots[k].text) : ""}</button>`).join(" · ")}</div></div>` : "";
+  const noteHtml = notes.length ? `<div class="notice"><div><b>Repas écrits à la main</b> : leurs ingrédients ne sont pas calculés. Ajoute ce qu’il te faut ci-dessous, ou associe-les à une recette.<br>${notes.map((n) => `<button class="btn ghost" style="min-height:0;padding:2px 0" data-slot="${n.k}">${esc(slotTitle(n.k))}${n.it.kind === "text" ? " : " + esc(n.it.text) : " : note au crayon"}</button>`).join(" · ")}</div></div>` : "";
   return `${banner()}
   <section class="toolbar">
     <div><div class="eyebrow">Semaine du ${esc(fmtDay(mon))} · pour ${S.people} pers.</div><h1>Épicerie</h1>
@@ -646,41 +666,44 @@ function renderSheet() {
   const el = $("#sheet");
   const fn = { slot: sheetSlot, recipe: sheetRecipe, edit: sheetEdit, photo: sheetPhoto, generate: sheetGenerate, confirm: sheetConfirm }[st.type];
   el.innerHTML = fn ? fn(st) : "";
-  if (st.type === "slot" && st.tab === "crayon") setupPad(safePng(S.ink[st.key]));
+  if (st.type === "slot" && st.tab === "crayon") setupPad(st.editId ? safePng(S.ink[inkKey(st.key, st.editId)]) : null);
   if (st.type === "slot" && st.tab === "ecrire") setTimeout(() => $("#slotText")?.focus(), 50);
 }
 
 /* Slot sheet */
-function openSlot(key) {
-  const v = S.week?.slots?.[key];
-  const tab = v?.kind === "text" ? "ecrire" : v?.kind === "ink" ? "crayon" : "recettes";
-  openSheet({ type: "slot", key, tab, q: "" });
-}
+function openSlot(key) { openSheet({ type: "slot", key, tab: "recettes", q: "", editId: null }); }
 function slotRecipeList(st) {
   const meal = slotParts(st.key).meal;
   const q = norm(st.q);
-  const cur = S.week?.slots?.[st.key];
+  const inSlot = new Set(slotItems(st.key).filter((i) => i.kind === "recipe").map((i) => i.recipeId));
   const list = S.recipes.filter((r) => !q || norm(r.name + " " + r.category).includes(q))
     .sort((a, b) => (recipeMeals(b).includes(meal) - recipeMeals(a).includes(meal)) || byName(a, b));
   if (!S.recipes.length) return `<div class="empty-state" style="margin-top:10px">Aucune recette pour l’instant. Ajoute-en dans l’onglet Recettes, ou écris ton repas.</div>`;
-  return list.map((r) => `<button class="pitem ${cur?.recipeId === r.id && cur.kind === "recipe" ? "sel" : ""}" data-act="pick" data-v="${esc(r.id)}"><span>${esc(r.name)}</span><small>${esc(r.category || "")}${recipeMeals(r).includes(meal) ? "" : " · autre repas"}</small></button>`).join("");
+  return list.map((r) => `<button class="pitem ${inSlot.has(r.id) ? "sel" : ""}" data-act="pick" data-v="${esc(r.id)}" aria-pressed="${inSlot.has(r.id)}"><span>${inSlot.has(r.id) ? "✓ " : ""}${esc(r.name)}</span><small>${inSlot.has(r.id) ? "touche pour retirer" : esc(r.category || "") + (recipeMeals(r).includes(meal) ? "" : " · autre repas")}</small></button>`).join("");
 }
 function sheetSlot(st) {
-  const v = S.week?.slots?.[st.key];
+  const items = slotItems(st.key);
+  const editing = st.editId ? items.find((i) => i.id === st.editId) : null;
+  if (st.editId && !editing) st.editId = null;
   const p = slotParts(st.key);
   const date = addDays(fromIso(S.weekId), p.day);
+  const cur = items.length ? `<div class="cur"><div class="eyebrow">Dans ce repas · ${items.length} élément${items.length > 1 ? "s" : ""}</div>${items.map((it) => {
+    const editable = it.kind === "text" || it.kind === "ink";
+    const body = itemHtml(st.key, it);
+    return `<div class="citem ${st.editId === it.id ? "sel" : ""}">${editable ? `<button class="cbody" data-act="edit-item" data-v="${esc(it.id)}" aria-label="Modifier">${body}</button>` : `<div class="cbody">${body}</div>`}<button class="xdel" data-act="del-item" data-v="${esc(it.id)}" aria-label="Retirer ${esc(itemName(it))}">×</button></div>`;
+  }).join("")}</div>` : `<p class="hint" style="margin:0 0 12px">Tu peux ajouter plusieurs choses à ce repas : une recette, un accompagnement, une note…</p>`;
   let body = "";
   if (st.tab === "recettes") {
-    const prev = p.day > 0 ? S.week?.slots?.[`d${p.day - 1}-souper`] : null;
-    const lo = p.meal === "diner" && prev && prev.kind === "recipe" && prev.recipeId ? getRecipe(prev.recipeId) : null;
+    const prevR = p.day > 0 ? slotItems(`d${p.day - 1}-souper`).find((i) => i.kind === "recipe" && i.recipeId) : null;
+    const lo = p.meal === "diner" && prevR ? getRecipe(prevR.recipeId) : null;
     body = `<input class="search" style="max-width:none" id="slotQ" type="search" placeholder="Chercher dans mes recettes" value="${esc(st.q)}" autocomplete="off">
       ${lo ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="leftover" data-v="${esc(lo.id)}">Restes du souper d’hier : ${esc(lo.name)}</button></div>` : ""}
       <div class="plist" id="slotList">${slotRecipeList(st)}</div>`;
   } else if (st.tab === "ecrire") {
-    body = `<textarea id="slotText" class="handarea" placeholder="Écris ton repas ici…">${esc(v?.kind === "text" ? v.text : "")}</textarea>
+    body = `<textarea id="slotText" class="handarea" placeholder="Écris ce que tu vas manger…">${esc(editing?.kind === "text" ? editing.text : "")}</textarea>
       <p class="hint">Sur iPad, écris directement dans la case avec ton Apple Pencil : il transforme ton écriture en texte. Si le texte correspond au nom d’une de tes recettes, elle sera liée automatiquement.</p>
-      <div class="qchips">${["Restes", "Resto", "Sandwichs", "Soupe et grilled-cheese", "Pizza maison", "Souper chez la famille", "On improvise"].map((x) => `<button class="chip" data-act="quick-text" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>
-      <div class="row"><button class="btn primary" data-act="save-text">Enregistrer</button></div>`;
+      <div class="qchips">${["Restes", "Resto", "Sandwichs", "Salade verte", "Fruits", "Café", "Pizza maison", "On improvise"].map((x) => `<button class="chip" data-act="quick-text" data-v="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+      <div class="row"><button class="btn primary" data-act="save-text">${editing ? "Mettre à jour" : "Ajouter au repas"}</button>${editing ? `<button class="btn ghost" data-act="cancel-edit">Annuler</button>` : ""}</div>`;
   } else {
     body = `<div class="padwrap"><canvas id="pad" aria-label="Zone pour écrire au crayon"></canvas></div>
       <div class="padtools">
@@ -689,23 +712,34 @@ function sheetSlot(st) {
         <button class="btn ghost" data-act="pad-clear">Effacer tout</button>
       </div>
       <p class="hint">Écris avec ton Apple Pencil ou ton doigt. Ton écriture est gardée telle quelle dans ta semaine.${S.sample && S.imgLimits ? " Tu peux aussi la convertir en texte pour la lier à une recette." : ""}</p>
-      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="save-ink">Enregistrer</button>${S.sample && S.imgLimits ? `<button class="btn" data-act="ink-to-text">${icon("spark")}Convertir en texte</button>` : ""}</div>
-      ${st.busy ? `<div class="busy"><span class="spin"></span>Je lis ton écriture…</div>` : ""}${st.err ? `<p class="err">${esc(st.err)}</p>` : ""}`;
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-act="save-ink">${editing ? "Mettre à jour" : "Ajouter au repas"}</button>${S.sample && S.imgLimits ? `<button class="btn" data-act="ink-to-text">${icon("spark")}Convertir en texte</button>` : ""}${editing ? `<button class="btn ghost" data-act="cancel-edit">Annuler</button>` : ""}</div>
+      ${st.err ? `<p class="err">${esc(st.err)}</p>` : ""}`;
   }
   return `${head(slotTitle(st.key), "Semaine du " + fmtDay(fromIso(S.weekId)) + " · " + fmtDay(date))}
-    <div class="seg" role="group" aria-label="Comment planifier">
+    ${cur}
+    <div class="seg" role="group" aria-label="Comment ajouter">
       <button data-act="slot-tab" data-v="recettes" aria-pressed="${st.tab === "recettes"}">Mes recettes</button>
       <button data-act="slot-tab" data-v="ecrire" aria-pressed="${st.tab === "ecrire"}">Écrire</button>
       <button data-act="slot-tab" data-v="crayon" aria-pressed="${st.tab === "crayon"}">Crayon</button>
     </div>
     ${body}
-    ${v ? `<div class="sfoot"><button class="btn danger" data-act="clear-slot">Vider cette case</button></div>` : ""}`;
+    <div class="sfoot">${items.length ? `<button class="btn danger" data-act="clear-slot">Vider ce repas</button>` : "<span></span>"}<div class="row"><button class="btn primary" data-act="close">Terminé</button></div></div>`;
 }
-async function setSlot(key, val) {
-  const had = S.week?.slots?.[key];
-  await weekPatch({ slots: { [key]: val ? slotVal(val) : null } });
-  if (had?.kind === "ink" && val?.kind !== "ink") deleteDoc("ink/" + S.weekId + "_" + key);
+function delInk(key, id) {
+  delete S.ink[inkKey(key, id)];
+  deleteDoc("ink/" + S.weekId + "_" + key + "_" + id);
+  if (id === "i0") deleteDoc("ink/" + S.weekId + "_" + key);
 }
+async function setItems(key, items) {
+  const before = slotItems(key);
+  await weekPatch({ slots: { [key]: items.length ? items.map(slotVal) : null } });
+  for (const it of before) {
+    const now = items.find((x) => x.id === it.id);
+    if (it.kind === "ink" && (!now || now.kind !== "ink")) delInk(key, it.id);
+  }
+}
+const addItem = (key, o) => setItems(key, [...slotItems(key), slotVal(o)]);
+const replaceItem = (key, id, o) => setItems(key, slotItems(key).map((i) => (i.id === id ? slotVal({ ...o, id }) : i)));
 function matchRecipeByText(text) { const n = norm(text); return n ? S.recipes.find((r) => norm(r.name) === n) : null; }
 
 /* Pencil pad */
@@ -787,10 +821,9 @@ function sheetRecipe(st) {
   </div>`;
 }
 function planNote(day, meal, slots) {
-  const v = slots[`d${day}-${meal}`];
-  if (!v) return "Cette case est libre.";
-  const name = v.kind === "text" ? v.text : v.kind === "ink" ? "une note au crayon" : (getRecipe(v.recipeId)?.name || v.name || "un repas");
-  return "Remplacera : " + esc(name);
+  const its = slotItems(`d${day}-${meal}`, slots);
+  if (!its.length) return "Ce repas est vide pour l’instant.";
+  return "S’ajoutera à : " + esc(its.map(itemName).join(", "));
 }
 
 /* Recipe editor */
@@ -927,7 +960,7 @@ function targetSlots(o) {
   const keys = [];
   for (let d = 0; d < 7; d++) for (const m of ["dejeuner", "diner", "souper"]) {
     const k = `d${d}-${m}`;
-    if (o.meals.includes(m) && (o.replace || !cur[k])) keys.push(k);
+    if (o.meals.includes(m) && (o.replace || !slotItems(k, cur).length)) keys.push(k);
   }
   return keys;
 }
@@ -935,23 +968,27 @@ function generateLocal(o) {
   const cur = S.week?.slots || {};
   const targets = new Set(targetSlots(o));
   const final = {}, used = {};
-  for (const [k, v] of Object.entries(cur)) if (v && !targets.has(k)) { final[k] = v; if (v.recipeId) used[v.recipeId] = (used[v.recipeId] || 0) + 1; }
+  for (const k of Object.keys(cur)) {
+    if (targets.has(k)) continue;
+    const its = slotItems(k, cur); if (!its.length) continue;
+    final[k] = its; its.forEach((i) => { if (i.recipeId) used[i.recipeId] = (used[i.recipeId] || 0) + 1; });
+  }
   const out = {};
   const rnd = {}; S.recipes.forEach((r) => (rnd[r.id] = Math.random() * 2));
   for (let d = 0; d < 7; d++) for (const m of ["dejeuner", "diner", "souper"]) {
     const k = `d${d}-${m}`;
     if (!targets.has(k)) continue;
     if (m === "diner" && o.leftovers && d > 0) {
-      const prev = final[`d${d - 1}-souper`];
-      const pr = prev && prev.kind === "recipe" ? getRecipe(prev.recipeId) : null;
-      if (pr && (pr.servings || 0) >= 2 * S.people) { out[k] = final[k] = slotVal({ kind: "leftover", recipeId: pr.id, name: pr.name }); continue; }
+      const prevR = (final[`d${d - 1}-souper`] || []).find((i) => i.kind === "recipe");
+      const pr = prevR ? getRecipe(prevR.recipeId) : null;
+      if (pr && (pr.servings || 0) >= 2 * S.people) { out[k] = final[k] = [slotVal({ kind: "leftover", recipeId: pr.id, name: pr.name })]; continue; }
     }
     let cands = S.recipes.filter((r) => recipeMeals(r).includes(m));
     if (!cands.length) continue;
     const score = (r) => (o.fridge ? fridgeScore(r) * 2 : 0) - (used[r.id] || 0) * (m === "dejeuner" ? 1.5 : 8) + rnd[r.id] + (m === "souper" && d >= 5 && (r.prepMin || 0) > 40 ? 1 : 0) - (m === "souper" && d < 4 && (r.prepMin || 0) > 60 ? 1.5 : 0);
     const best = cands.map((r) => [r, score(r) + Math.random()]).sort((a, b) => b[1] - a[1])[0][0];
     used[best.id] = (used[best.id] || 0) + 1;
-    out[k] = final[k] = slotVal({ kind: "recipe", recipeId: best.id, name: best.name });
+    out[k] = final[k] = [slotVal({ kind: "recipe", recipeId: best.id, name: best.name })];
   }
   return { slots: out, note: "" };
 }
@@ -959,7 +996,7 @@ async function generateAI(o, signal) {
   const targets = targetSlots(o);
   const cur = S.week?.slots || {};
   const recipes = S.recipes.map((r) => `${r.id} | ${r.name} | ${r.category} | bon pour: ${recipeMeals(r).join(",") || "aucun"} | ${r.servings || "?"} portions | ${r.prepMin || "?"} min | ${(r.ingredients || []).slice(0, 8).map((i) => i.name).join(", ")}`).join("\n");
-  const kept = Object.entries(cur).filter(([k, v]) => v && !targets.includes(k)).map(([k, v]) => `${k}: ${v.kind === "text" ? v.text : getRecipe(v.recipeId)?.name || v.name || "note"}`).join("\n") || "aucune";
+  const kept = Object.keys(cur).filter((k) => !targets.includes(k) && slotItems(k, cur).length).map((k) => `${k}: ${slotItems(k, cur).map(itemName).join(" + ")}`).join("\n") || "aucune";
   const prompt = `Tu planifies les repas d’une semaine (lundi = d0 … dimanche = d6) pour ${S.people} personnes au Québec (déjeuner = matin, dîner = midi, souper = soir).
 Recettes disponibles (id | nom | catégorie | bon pour | portions | temps | ingrédients principaux) :
 ${recipes}
@@ -981,7 +1018,7 @@ Réponds uniquement avec un objet JSON : {"slots": {"d0-souper": "<id>", "d1-din
     let v = res?.slots?.[k]; if (typeof v !== "string") continue;
     const lo = v.startsWith("restes:"); const id = lo ? v.slice(7) : v;
     const r = getRecipe(id); if (!r) continue;
-    out[k] = slotVal({ kind: lo ? "leftover" : "recipe", recipeId: r.id, name: r.name });
+    out[k] = [slotVal({ kind: lo ? "leftover" : "recipe", recipeId: r.id, name: r.name })];
   }
   if (!Object.keys(out).length) throw { code: "invalid_json" };
   return { slots: out, note: typeof res.note === "string" ? res.note : "" };
@@ -998,7 +1035,7 @@ async function runGenerate() {
     if (S.sheet !== st) return;
   } else result = generateLocal(o);
   const n = Object.keys(result.slots).length;
-  for (const k of Object.keys(result.slots)) if (S.week?.slots?.[k]?.kind === "ink") deleteDoc("ink/" + S.weekId + "_" + k);
+  for (const k of Object.keys(result.slots)) slotItems(k).filter((i) => i.kind === "ink").forEach((i) => delInk(k, i.id));
   await weekPatch({ slots: result.slots });
   closeSheet();
   toast(`${n} repas ajoutés.` + (result.note ? " " + result.note : ""), 6000);
@@ -1054,34 +1091,50 @@ document.addEventListener("click", async (e) => {
     case "stop-ai": st?.ctl?.abort(); if (st) { st.busy = false; renderSheet(); } break;
     case "clear-week": confirmBox("Vider la semaine ?", "Tous les repas de cette semaine seront retirés. Tes recettes restent dans ton livre.", "Vider la semaine", async () => {
       const slots = {}; Object.keys(S.week?.slots || {}).forEach((k) => (slots[k] = null));
-      Object.keys(S.ink).forEach((k) => deleteDoc("ink/" + S.weekId + "_" + k));
+      Object.keys(S.week?.slots || {}).forEach((k) => slotItems(k).filter((i) => i.kind === "ink").forEach((i) => delInk(k, i.id)));
       await weekPatch({ slots, checked: {} }); toast("Semaine vidée");
     }); break;
     case "confirm-ok": { const fn = st?.fn; closeSheet(); if (fn) await fn(); break; }
-    case "slot-tab": st.tab = v; renderSheet(); break;
-    case "pick": { const r = getRecipe(v); if (r) { await setSlot(st.key, { kind: "recipe", recipeId: r.id, name: r.name }); closeSheet(); toast(r.name + " ajouté"); } break; }
-    case "leftover": { const r = getRecipe(v); if (r) { await setSlot(st.key, { kind: "leftover", recipeId: r.id, name: r.name }); closeSheet(); } break; }
+    case "slot-tab": st.tab = v; st.editId = null; st.err = ""; renderSheet(); break;
+    case "pick": {
+      const r = getRecipe(v); if (!r) break;
+      const its = slotItems(st.key);
+      const ex = its.find((i) => i.kind === "recipe" && i.recipeId === r.id);
+      if (ex) await setItems(st.key, its.filter((i) => i !== ex));
+      else { await addItem(st.key, { kind: "recipe", recipeId: r.id, name: r.name }); toast(r.name + " ajouté au repas"); }
+      renderSheet(); break;
+    }
+    case "leftover": { const r = getRecipe(v); if (r) { await addItem(st.key, { kind: "leftover", recipeId: r.id, name: r.name }); renderSheet(); } break; }
     case "quick-text": { const ta = $("#slotText"); if (ta) { ta.value = v; ta.focus(); } break; }
     case "save-text": {
       const text = $("#slotText").value.trim();
-      if (!text) { await setSlot(st.key, null); closeSheet(); break; }
+      if (!text) { $("#slotText").focus(); break; }
       const r = matchRecipeByText(text);
-      await setSlot(st.key, r ? { kind: "recipe", recipeId: r.id, name: r.name } : { kind: "text", text: text.slice(0, 300) });
-      closeSheet(); toast(r ? "Lié à ta recette « " + r.name + " »" : "Repas enregistré"); break;
+      const o = r ? { kind: "recipe", recipeId: r.id, name: r.name } : { kind: "text", text: text.slice(0, 300) };
+      if (st.editId) await replaceItem(st.key, st.editId, o); else await addItem(st.key, o);
+      st.editId = null; renderSheet();
+      toast(r ? "Lié à ta recette « " + r.name + " »" : "Ajouté au repas"); break;
     }
-    case "clear-slot": await setSlot(st.key, null); closeSheet(); break;
+    case "cancel-edit": st.editId = null; st.err = ""; renderSheet(); break;
+    case "edit-item": {
+      const it = slotItems(st.key).find((i) => i.id === v); if (!it) break;
+      st.editId = it.id; st.tab = it.kind === "ink" ? "crayon" : "ecrire"; st.err = ""; renderSheet(); break;
+    }
+    case "del-item": await setItems(st.key, slotItems(st.key).filter((i) => i.id !== v)); if (st.editId === v) st.editId = null; renderSheet(); break;
+    case "clear-slot": await setItems(st.key, []); closeSheet(); break;
     case "pen": pad.eraser = false; t.setAttribute("aria-pressed", "true"); t.nextElementSibling.setAttribute("aria-pressed", "false"); break;
     case "eraser": pad.eraser = true; t.setAttribute("aria-pressed", "true"); t.previousElementSibling.setAttribute("aria-pressed", "false"); break;
     case "pad-clear": { const c = pad.cv?.getContext("2d"); if (c) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pad.cv.width, pad.cv.height); c.restore(); pad.dirty = true; pad.hasInk = false; } break; }
     case "save-ink": {
       if (!pad.cv) break;
-      if (padIsBlank()) { await setSlot(st.key, null); closeSheet(); break; }
+      if (padIsBlank()) { st.err = "Écris d’abord quelque chose."; renderSheet(); break; }
       const png = padCanvas(false).toDataURL("image/png");
-      const key = st.key;
-      S.ink[key] = png;
-      await setDoc("ink/" + S.weekId + "_" + key, { weekId: S.weekId, slot: key, png });
-      await weekPatch({ slots: { [key]: slotVal({ kind: "ink" }) } });
-      closeSheet(); toast("Note au crayon enregistrée"); break;
+      const key = st.key, id = st.editId || slotVal({ kind: "ink" }).id;
+      S.ink[inkKey(key, id)] = png;
+      if (id === "i0") deleteDoc("ink/" + S.weekId + "_" + key);
+      await setDoc("ink/" + S.weekId + "_" + key + "_" + id, { weekId: S.weekId, slot: key, item: id, png });
+      if (st.editId) await replaceItem(key, id, { kind: "ink" }); else await addItem(key, { kind: "ink", id });
+      st.editId = null; st.err = ""; renderSheet(); toast("Note au crayon ajoutée"); break;
     }
     case "ink-to-text": {
       if (!pad.cv || padIsBlank()) { st.err = "Écris d’abord quelque chose."; renderSheet(); break; }
@@ -1093,8 +1146,9 @@ document.addEventListener("click", async (e) => {
         if (S.sheet !== st) break;
         const clean = text.trim().replace(/^["«»“”]+|["«»“”]+$/g, "").slice(0, 300);
         const r = matchRecipeByText(clean);
-        await setSlot(st.key, r ? { kind: "recipe", recipeId: r.id, name: r.name } : { kind: "text", text: clean });
-        closeSheet(); toast(r ? "Lu : « " + clean + " », lié à ta recette" : "Lu : « " + clean + " »");
+        const o = r ? { kind: "recipe", recipeId: r.id, name: r.name } : { kind: "text", text: clean };
+        if (st.editId) await replaceItem(st.key, st.editId, o); else await addItem(st.key, o);
+        st.editId = null; st.busy = false; renderSheet(); toast(r ? "Lu : « " + clean + " », lié à ta recette" : "Lu : « " + clean + " »");
       } catch (err) {
         if (S.sheet !== st) break;
         st.busy = false; st.err = aiErr(err); $("#inkBusy")?.remove();
@@ -1111,7 +1165,7 @@ document.addEventListener("click", async (e) => {
     case "plan-go": {
       const r = getRecipe(st.id); if (!r) break;
       const key = `d${$("#planDay").value}-${$("#planMeal").value}`;
-      await setSlot(key, { kind: "recipe", recipeId: r.id, name: r.name });
+      await addItem(key, { kind: "recipe", recipeId: r.id, name: r.name });
       closeSheet(); toast(r.name + " → " + slotTitle(key)); break;
     }
     case "edit-recipe": { const r = getRecipe(st.id); if (r) openEditor(clone(r), { id: r.id }); break; }

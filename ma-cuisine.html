@@ -538,7 +538,7 @@ function viewRecipes() {
   const q = norm(S.recQ);
   const cats = CATS.filter((c) => S.recipes.some((r) => r.category === c));
   const list = S.recipes.filter((r) => (!S.recCat || r.category === S.recCat) && (!q || norm(r.name + " " + (r.tags || []).join(" ") + " " + (r.ingredients || []).map((i) => i.name).join(" ")).includes(q)));
-  const photoBtn = S.sample && S.imgLimits ? `<button class="btn" data-act="photo">${icon("camera")}Ajouter depuis une photo</button>` : "";
+  const photoBtn = (S.sample ? `<button class="btn" data-act="paste">${icon("link")}Importer d’un site web</button>` : "") + (S.sample && S.imgLimits ? `<button class="btn" data-act="photo">${icon("camera")}Ajouter depuis une photo</button>` : "");
   let body;
   if (!S.recipesLoaded) body = `<div class="empty-state">Chargement de tes recettes…</div>`;
   else if (!S.recipes.length) body = `<div class="empty-state"><h3>Ton livre de recettes est vide</h3>Ajoute ta première recette à la main${photoBtn ? " ou en prenant une photo" : ""}.</div>`;
@@ -664,7 +664,7 @@ const head = (title, eyebrow) => `<div class="shead"><div>${eyebrow ? `<div clas
 function renderSheet() {
   const st = S.sheet; if (!st) return;
   const el = $("#sheet");
-  const fn = { slot: sheetSlot, recipe: sheetRecipe, edit: sheetEdit, photo: sheetPhoto, generate: sheetGenerate, confirm: sheetConfirm }[st.type];
+  const fn = { slot: sheetSlot, recipe: sheetRecipe, edit: sheetEdit, photo: sheetPhoto, paste: sheetPaste, generate: sheetGenerate, confirm: sheetConfirm }[st.type];
   el.innerHTML = fn ? fn(st) : "";
   if (st.type === "slot" && st.tab === "crayon") setupPad(st.editId ? safePng(S.ink[inkKey(st.key, st.editId)]) : null);
   if (st.type === "slot" && st.tab === "ecrire") setTimeout(() => $("#slotText")?.focus(), 50);
@@ -810,6 +810,7 @@ function sheetRecipe(st) {
   }
   return `${head(r.name, meta)}<div class="rdetail">
     ${img ? `<img class="hero" src="${img}" alt="">` : ""}
+    ${typeof r.sourceUrl === "string" && r.sourceUrl.startsWith("https://") ? `<p style="margin:0 0 10px"><a href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Voir la recette originale</a></p>` : ""}
     ${(r.tags || []).length ? `<div class="row" style="margin-bottom:8px">${r.tags.map((t) => `<span class="badge">${esc(t)}</span>`).join("")}</div>` : ""}
     ${st.fresh ? `<div class="notice"><div><b>Recette enregistrée.</b> Ajoute-la à ta semaine : ses ingrédients iront directement dans ta liste d’épicerie.</div></div>` : ""}
     <div class="row">${!st.plan ? `<button class="btn primary" data-act="plan">${icon("calendar")}Ajouter à ma semaine</button>` : ""}<button class="btn" data-act="edit-recipe">Modifier</button><button class="btn danger" data-act="del-recipe">Supprimer</button></div>
@@ -829,12 +830,12 @@ function planNote(day, meal, slots) {
 /* Recipe editor */
 function openEditor(draft, opts) {
   const d = draft || { name: "", category: "Plat principal", meals: ["diner", "souper"], servings: 4, prepMin: null, ingredients: [], steps: [], tags: [] };
-  openSheet({ type: "edit", draft: d, id: opts?.id || null, photoFile: opts?.photoFile || null, fromPhoto: !!opts?.fromPhoto });
+  openSheet({ type: "edit", draft: d, id: opts?.id || null, photoFile: opts?.photoFile || null, fromPhoto: !!opts?.fromPhoto, srcLabel: opts?.srcLabel || "", srcKind: opts?.srcKind || "" });
 }
 function sheetEdit(st) {
   const d = st.draft;
   const meals = recipeMeals(d);
-  return `${head(st.id ? "Modifier la recette" : st.fromPhoto ? "Vérifie la recette lue" : "Nouvelle recette", st.fromPhoto ? "Lue depuis ta photo : corrige au besoin" : "")}
+  return `${head(st.id ? "Modifier la recette" : st.fromPhoto ? "Vérifie la recette lue" : "Nouvelle recette", st.fromPhoto ? (st.srcLabel || "Lue depuis ta photo : corrige au besoin") : "")}
   <form class="form" data-form="recipe">
     <div class="field"><label for="f-name">Nom</label><input id="f-name" required value="${esc(d.name)}" placeholder="Ex. : Pâté chinois"></div>
     <div class="grid2">
@@ -869,7 +870,8 @@ async function saveRecipeForm() {
     prepMin: parseInt($("#f-time").value, 10) || null,
     ingredients, steps: $("#f-steps").value.split("\n").map((s) => s.trim()).filter(Boolean),
     tags: $("#f-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
-    photoId: st.draft.photoId || null, source: st.fromPhoto ? "photo" : (st.draft.source || "manuel"),
+    photoId: st.draft.photoId || null, source: st.fromPhoto ? (st.srcKind || "photo") : (st.draft.source || "manuel"),
+    sourceUrl: typeof st.draft.sourceUrl === "string" && /^https:\/\//.test(st.draft.sourceUrl) ? st.draft.sourceUrl.slice(0, 500) : null,
     updatedAt: new Date().toISOString(), createdAt: st.draft.createdAt || new Date().toISOString()
   };
   st.saving = true; renderSheet();
@@ -888,7 +890,7 @@ async function saveRecipeForm() {
 function sheetPhoto(st) {
   const max = S.imgLimits?.maxCount || 1;
   return `${head("Ajouter depuis une photo", "Livre, carte, écran ou écriture à la main")}
-    <label class="drop" for="photoInput">${icon("camera")}<b>${st.files.length ? "Changer de photo" : "Prendre ou choisir une photo"}</b><span class="hint">Jusqu’à ${max} photo${max > 1 ? "s" : ""} pour une même recette (ex. : recto et verso).</span></label>
+    <label class="drop" for="photoInput">${icon("camera")}<b>${st.files.length ? "Changer de photo" : "Prendre ou choisir une photo"}</b><span class="hint">Une capture d’écran d’un site de recettes fonctionne aussi. Jusqu’à ${max} photo${max > 1 ? "s" : ""} pour une même recette (ex. : recto et verso).</span></label>
     ${st.files.length ? `<div class="thumbs">${st.urls.map((u) => `<img src="${u}" alt="Photo choisie">`).join("")}</div>` : ""}
     ${st.busy ? `<div class="busy"><span class="spin"></span><div>Je lis ta recette… <span class="hint">Ça peut prendre jusqu’à une minute.</span></div><button class="btn ghost" data-act="stop-ai">Arrêter</button></div>` : ""}
     ${st.err ? `<p class="err">${esc(st.err)}</p>` : ""}
@@ -925,6 +927,51 @@ Si les photos ne contiennent pas de recette, réponds {"error": "explication cou
     const rec = cleanRecipe(res);
     if (!rec) { st.busy = false; st.err = "Je n’ai pas trouvé de recette sur cette photo. Essaie une photo plus nette, bien éclairée."; renderSheet(); return; }
     openEditor(rec, { photoFile: st.files[0], fromPhoto: true });
+  } catch (e) {
+    if (S.sheet !== st) return;
+    st.busy = false; st.err = aiErr(e); renderSheet();
+  }
+}
+
+/* Import from pasted web text */
+function sheetPaste(st) {
+  return `${head("Importer d’un site web", "Ricardo, 5 ingredients 15 minutes, Pinterest, blogue…")}
+    <ol class="steps" style="margin:0 0 12px">
+      <li>Sur la page de la recette, sélectionne le texte (ingrédients et étapes) et copie-le. Tu peux aussi copier toute la page.</li>
+      <li>Colle-le ci-dessous, avec le lien si tu veux le garder.</li>
+    </ol>
+    <textarea id="pasteText" rows="9" placeholder="Colle ici le texte de la recette…">${esc(st.text || "")}</textarea>
+    <p class="hint">L’app ne peut pas ouvrir les sites web toute seule : il faut coller le texte. Une capture d’écran avec « Depuis une photo » marche aussi.</p>
+    ${st.busy ? `<div class="busy"><span class="spin"></span><div>Je lis ta recette… <span class="hint">Environ 30 secondes.</span></div><button class="btn ghost" data-act="stop-ai">Arrêter</button></div>` : ""}
+    ${st.err ? `<p class="err">${esc(st.err)}</p>` : ""}
+    <div class="sfoot"><button class="btn ghost" data-act="close">Annuler</button><div class="row"><button class="btn primary" data-act="read-paste" ${st.busy ? "disabled" : ""}>${icon("spark")}Lire la recette</button></div></div>`;
+}
+async function readPaste() {
+  const st = S.sheet; if (!st || st.type !== "paste" || !S.sample) return;
+  const text = ($("#pasteText").value || "").trim();
+  st.text = text; st.err = "";
+  const urlMatch = text.match(/https:\/\/[^\s<>"']+/);
+  const withoutUrl = text.replace(/https?:\/\/[^\s<>"']+/g, "").trim();
+  if (!text) { st.err = "Colle d’abord le texte de la recette."; renderSheet(); return; }
+  if (withoutUrl.length < 40) {
+    st.err = "Il n’y a qu’un lien ici. L’app ne peut pas ouvrir les sites web : copie aussi le texte de la recette depuis la page, ou envoie le lien à Claude dans une conversation pour qu’il l’ajoute pour toi.";
+    renderSheet(); return;
+  }
+  st.busy = true; st.ctl = new AbortController(); renderSheet();
+  const prompt = `Voici du texte copié d’une page web de recette (il peut contenir des menus, des publicités ou des commentaires : ignore-les). Extrais la recette fidèlement, en français. ${UNIT_RULE}
+Réponds uniquement avec un objet JSON de cette forme : ${RECIPE_SCHEMA}
+Si le texte ne contient pas de recette, réponds {"error": "explication courte en français"}.
+
+Texte :
+${text.slice(0, 20000)}`;
+  try {
+    const res = await S.sample.json(prompt, { signal: st.ctl.signal });
+    if (S.sheet !== st) return;
+    if (res && res.error) { st.busy = false; st.err = String(res.error); renderSheet(); return; }
+    const rec = cleanRecipe(res);
+    if (!rec) { st.busy = false; st.err = "Je n’ai pas trouvé de recette dans ce texte. Vérifie que les ingrédients et les étapes sont inclus."; renderSheet(); return; }
+    if (urlMatch) rec.sourceUrl = urlMatch[0];
+    openEditor(rec, { fromPhoto: true, srcKind: "web", srcLabel: "Lue depuis le texte collé : corrige au besoin" });
   } catch (e) {
     if (S.sheet !== st) return;
     st.busy = false; st.err = aiErr(e); renderSheet();
@@ -1066,6 +1113,7 @@ function icon(n) {
     camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>',
     plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     copy: '<rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="2"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'
   }[n];
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -1159,6 +1207,8 @@ document.addEventListener("click", async (e) => {
     case "cat": S.recCat = v; render(); break;
     case "new-recipe": openEditor(null); break;
     case "photo": openSheet({ type: "photo", files: [], urls: [] }); break;
+    case "paste": openSheet({ type: "paste", text: "" }); break;
+    case "read-paste": readPaste(); break;
     case "read-photo": readPhoto(); break;
     case "plan": st.plan = true; st.day = st.day ?? 0; renderSheet(); break;
     case "plan-cancel": st.plan = false; renderSheet(); break;

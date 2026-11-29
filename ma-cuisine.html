@@ -55,6 +55,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--accent); font-weight: 600; }
 h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
 .wrap { max-width: 1240px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 
@@ -187,6 +188,8 @@ main { padding-block: 20px 60px; }
 .seg { display: flex; gap: 4px; background: var(--surface-2); border-radius: 12px; padding: 4px; margin-bottom: 14px; }
 .seg button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 9px 8px; font-weight: 600; font-size: 14px; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+.newrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.newrow .btn { min-height: 38px; padding: 8px 12px; font-size: 13px; }
 .plist { display: grid; gap: 6px; margin-top: 10px; max-height: 46vh; overflow-y: auto; }
 .pitem { text-align: left; border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .pitem small { color: var(--muted); }
@@ -659,7 +662,7 @@ function viewFridge() {
 
 /* ---------- Sheets ---------- */
 function openSheet(st) { S.sheet = st; $("#overlay").hidden = false; document.body.style.overflow = "hidden"; renderSheet(); }
-function closeSheet() { if (S.sheet?.ctl) S.sheet.ctl.abort(); S.sheet = null; $("#overlay").hidden = true; document.body.style.overflow = ""; $("#sheet").innerHTML = ""; }
+function closeSheet() { S.pendingSlot = null; if (S.sheet?.ctl) S.sheet.ctl.abort(); S.sheet = null; $("#overlay").hidden = true; document.body.style.overflow = ""; $("#sheet").innerHTML = ""; }
 const head = (title, eyebrow) => `<div class="shead"><div>${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ""}<h2>${esc(title)}</h2></div><button class="close" data-act="close" aria-label="Fermer">×</button></div>`;
 function renderSheet() {
   const st = S.sheet; if (!st) return;
@@ -671,14 +674,14 @@ function renderSheet() {
 }
 
 /* Slot sheet */
-function openSlot(key) { openSheet({ type: "slot", key, tab: "recettes", q: "", editId: null }); }
+function openSlot(key) { S.pendingSlot = null; openSheet({ type: "slot", key, tab: "recettes", q: "", editId: null }); }
 function slotRecipeList(st) {
   const meal = slotParts(st.key).meal;
   const q = norm(st.q);
   const inSlot = new Set(slotItems(st.key).filter((i) => i.kind === "recipe").map((i) => i.recipeId));
   const list = S.recipes.filter((r) => !q || norm(r.name + " " + r.category).includes(q))
     .sort((a, b) => (recipeMeals(b).includes(meal) - recipeMeals(a).includes(meal)) || byName(a, b));
-  if (!S.recipes.length) return `<div class="empty-state" style="margin-top:10px">Aucune recette pour l’instant. Ajoute-en dans l’onglet Recettes, ou écris ton repas.</div>`;
+  if (!S.recipes.length) return `<div class="empty-state" style="margin-top:10px">Aucune recette pour l’instant. Crée-en une avec les boutons ci-dessus, ou écris ton repas.</div>`;
   return list.map((r) => `<button class="pitem ${inSlot.has(r.id) ? "sel" : ""}" data-act="pick" data-v="${esc(r.id)}" aria-pressed="${inSlot.has(r.id)}"><span>${inSlot.has(r.id) ? "✓ " : ""}${esc(r.name)}</span><small>${inSlot.has(r.id) ? "touche pour retirer" : esc(r.category || "") + (recipeMeals(r).includes(meal) ? "" : " · autre repas")}</small></button>`).join("");
 }
 function sheetSlot(st) {
@@ -697,6 +700,11 @@ function sheetSlot(st) {
     const prevR = p.day > 0 ? slotItems(`d${p.day - 1}-souper`).find((i) => i.kind === "recipe" && i.recipeId) : null;
     const lo = p.meal === "diner" && prevR ? getRecipe(prevR.recipeId) : null;
     body = `<input class="search" style="max-width:none" id="slotQ" type="search" placeholder="Chercher dans mes recettes" value="${esc(st.q)}" autocomplete="off">
+      <div class="newrow">
+        <button class="btn" data-act="slot-new" data-v="manuel">${icon("plus")}Nouvelle recette</button>
+        ${S.sample && S.imgLimits ? `<button class="btn" data-act="slot-new" data-v="photo">${icon("camera")}Photo</button>` : ""}
+        ${S.sample ? `<button class="btn" data-act="slot-new" data-v="web">${icon("link")}Site web</button>` : ""}
+      </div>
       ${lo ? `<div class="row" style="margin-top:10px"><button class="btn" data-act="leftover" data-v="${esc(lo.id)}">Restes du souper d’hier : ${esc(lo.name)}</button></div>` : ""}
       <div class="plist" id="slotList">${slotRecipeList(st)}</div>`;
   } else if (st.tab === "ecrire") {
@@ -837,6 +845,7 @@ function sheetEdit(st) {
   const meals = recipeMeals(d);
   return `${head(st.id ? "Modifier la recette" : st.fromPhoto ? "Vérifie la recette lue" : "Nouvelle recette", st.fromPhoto ? (st.srcLabel || "Lue depuis ta photo : corrige au besoin") : "")}
   <form class="form" data-form="recipe">
+    ${S.pendingSlot ? `<div class="notice" style="margin:0"><div>Une fois enregistrée, la recette sera ajoutée à <b>${esc(slotTitle(S.pendingSlot.key))}</b>.</div></div>` : ""}
     <div class="field"><label for="f-name">Nom</label><input id="f-name" required value="${esc(d.name)}" placeholder="Ex. : Pâté chinois"></div>
     <div class="grid2">
       <div class="field"><label for="f-cat">Catégorie</label><select id="f-cat">${CATS.map((c) => `<option ${d.category === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
@@ -882,6 +891,14 @@ async function saveRecipeForm() {
   await setDoc("recipes/" + id, rec);
   if (!S.db) localEmit();
   else if (!getRecipe(id)) S.recipes = [...S.recipes, { ...rec, id }].sort(byName);
+  const ps = S.pendingSlot;
+  if (ps && ps.weekId === S.weekId && !st.id) {
+    await addItem(ps.key, { kind: "recipe", recipeId: id, name: rec.name });
+    S.pendingSlot = null;
+    toast("Recette enregistrée et ajoutée à " + slotTitle(ps.key));
+    openSheet({ type: "slot", key: ps.key, tab: "recettes", q: "", editId: null });
+    return;
+  }
   toast("Recette enregistrée");
   openRecipe(id, st.id ? {} : { plan: true, fresh: true, day: 0, meal: meals[0] || "souper" });
 }
@@ -1143,6 +1160,14 @@ document.addEventListener("click", async (e) => {
       await weekPatch({ slots, checked: {} }); toast("Semaine vidée");
     }); break;
     case "confirm-ok": { const fn = st?.fn; closeSheet(); if (fn) await fn(); break; }
+    case "slot-new": {
+      const meal = slotParts(st.key).meal;
+      S.pendingSlot = { key: st.key, weekId: S.weekId };
+      if (v === "photo") openSheet({ type: "photo", files: [], urls: [] });
+      else if (v === "web") openSheet({ type: "paste", text: "" });
+      else openEditor({ name: "", category: meal === "dejeuner" ? "Déjeuner" : "Plat principal", meals: [meal], servings: S.people, prepMin: null, ingredients: [], steps: [], tags: [] });
+      break;
+    }
     case "slot-tab": st.tab = v; st.editId = null; st.err = ""; renderSheet(); break;
     case "pick": {
       const r = getRecipe(v); if (!r) break;
@@ -1205,9 +1230,9 @@ document.addEventListener("click", async (e) => {
       break;
     }
     case "cat": S.recCat = v; render(); break;
-    case "new-recipe": openEditor(null); break;
-    case "photo": openSheet({ type: "photo", files: [], urls: [] }); break;
-    case "paste": openSheet({ type: "paste", text: "" }); break;
+    case "new-recipe": S.pendingSlot = null; openEditor(null); break;
+    case "photo": S.pendingSlot = null; openSheet({ type: "photo", files: [], urls: [] }); break;
+    case "paste": S.pendingSlot = null; openSheet({ type: "paste", text: "" }); break;
     case "read-paste": readPaste(); break;
     case "read-photo": readPhoto(); break;
     case "plan": st.plan = true; st.day = st.day ?? 0; renderSheet(); break;

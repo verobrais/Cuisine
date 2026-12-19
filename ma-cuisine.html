@@ -73,7 +73,7 @@ h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; lette
 .tabs a[aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
 @media (max-width: 640px) {
   .tabs { margin-left: 0; width: 100%; justify-content: space-between; }
-  .tabs a { flex: 1; text-align: center; padding: 8px 6px; font-size: 13px; }
+  .tabs a { flex: 1; text-align: center; padding: 8px 2px; font-size: 12.5px; }
 }
 
 main { padding-block: 20px 60px; }
@@ -125,6 +125,28 @@ main { padding-block: 20px 60px; }
 .lo { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; background: var(--surface-2); color: var(--muted); border-radius: 6px; padding: 1px 6px; margin-right: 4px; vertical-align: 1px; }
 .mitems { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mitems > * + * { border-top: 1px dashed var(--line); padding-top: 4px; }
+/* Préparer ma semaine */
+.stepnav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.stp { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; text-align: left; display: flex; gap: 10px; align-items: center; min-width: 0; }
+.stp .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-weight: 700; flex: none; font-variant-numeric: tabular-nums; }
+.stp .t { font-weight: 600; font-size: 14px; line-height: 1.2; min-width: 0; }
+.stp .t small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; margin-top: 2px; }
+.stp[aria-current="step"] { border-color: var(--accent); background: var(--accent-soft); }
+.stp.done .n { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 640px) { .stp { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px; } .stp .t small { display: none; } .stp .t { font-size: 12px; } }
+.prepcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (max-width: 640px) { .prepcard { padding: 14px; } }
+.prepcard h2 { font-size: 22px; }
+.prepcard .sub { margin: 0; }
+.prepcard .addrow { margin: 0; }
+.prephead { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-end; }
+.stepfoot { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.hitem { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--line); background: none; padding: 9px 14px; }
+.hitem .pill { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 4px 10px; background: var(--saffron-soft); color: var(--ink); white-space: nowrap; }
+.hitem.have .pill { background: var(--accent); color: var(--accent-ink); }
+.hitem.have .gtxt { color: var(--muted); }
+.shop { list-style: none; margin: 0; padding: 0 0 4px; }
+.shop li { padding: 7px 14px; border-top: 1px solid var(--line); }
 .cur { display: grid; gap: 6px; margin-bottom: 14px; }
 .citem { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; background: var(--surface); }
 .citem.sel { border-color: var(--accent); background: var(--accent-soft); }
@@ -242,6 +264,7 @@ textarea.handarea { font-family: var(--f-hand); font-size: 26px; line-height: 1.
       <span id="sync" class="sync"><i></i><span>Connexion…</span></span>
     </div>
     <nav class="tabs" aria-label="Sections">
+      <a href="#preparer" data-tab="preparer">Préparer</a>
       <a href="#semaine" data-tab="semaine">Semaine</a>
       <a href="#recettes" data-tab="recettes">Recettes</a>
       <a href="#epicerie" data-tab="epicerie">Épicerie</a>
@@ -384,6 +407,7 @@ const S = {
   recipes: [], recipesLoaded: false, week: null, weekExists: false, weekLoaded: false, ink: {},
   fridge: [], people: 2, slow: false,
   recQ: "", recCat: "", fridgeDraft: "", extraDraft: "",
+  prepStep: (() => { try { const n = parseInt(localStorage.getItem("ma-cuisine-prep-step"), 10); return n >= 0 && n <= 3 ? n : 0; } catch { return 0; } })(),
   sheet: null, ideas: null, ideasBusy: false, ideasErr: ""
 };
 
@@ -473,7 +497,7 @@ function doRender() {
   sync.lastElementChild.textContent = S.mode === "cloud" ? (S.slow ? "Hors ligne ?" : "Synchronisé") : S.mode === "local" ? "Sur cet appareil" : "Connexion…";
   document.querySelectorAll(".tabs a").forEach((x) => x.setAttribute("aria-current", x.dataset.tab === S.tab ? "page" : "false"));
   const app = $("#app");
-  app.innerHTML = ({ semaine: viewWeek, recettes: viewRecipes, epicerie: viewGrocery, frigo: viewFridge }[S.tab] || viewWeek)();
+  app.innerHTML = ({ preparer: viewPrep, semaine: viewWeek, recettes: viewRecipes, epicerie: viewGrocery, frigo: viewFridge }[S.tab] || viewWeek)();
   if (aid && aid !== "pad") {
     const n = document.getElementById(aid);
     if (n && n !== a && app.contains(n)) { n.focus(); try { if (ss != null) n.setSelectionRange(ss, se); } catch {} }
@@ -494,18 +518,9 @@ function viewWeek() {
   const nItems = S.weekLoaded ? groceryList().items.length : 0;
   const wd = new Date().getDay();
   let tip = "";
-  if (wd === 6 && S.weekId === defaultWeekId()) tip = `<div class="notice"><div><b>C’est samedi : le bon moment pour préparer ta semaine.</b> Remplis les cases ou laisse l’app te proposer une semaine, puis ta liste d’épicerie sera prête pour demain.</div></div>`;
+  if (wd === 6 && S.weekId === defaultWeekId()) tip = `<div class="notice"><div><b>C’est samedi : le bon moment pour préparer ta semaine.</b> <a href="#preparer">Ouvre « Préparer »</a> : frigo, repas, puis ta liste d’épicerie, étape par étape.</div></div>`;
   if (wd === 0 && S.weekId === defaultWeekId()) tip = `<div class="notice"><div><b>C’est dimanche, jour d’épicerie.</b> <a href="#epicerie">Ouvre ta liste</a> (${nItems} articles).</div></div>`;
-  let days = "";
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(mon, i);
-    days += `<article class="day ${iso(d) === today ? "today" : ""}"><header><span class="dname">${DAYS[i]}</span><span class="ddate">${esc(fmtDay(d))}</span></header>`;
-    for (const m of MEALS) {
-      const key = `d${i}-${m.k}`;
-      days += `<button class="slot m-${m.k}" data-slot="${key}" aria-label="${esc(DAYS[i] + " " + m.label)}"><span class="mlabel">${m.label}</span>${slotHtml(key)}</button>`;
-    }
-    days += `</article>`;
-  }
+  const days = dayCards(mon, today);
   return `${banner()}
   <section class="toolbar">
     <div class="weeknav">
@@ -523,6 +538,19 @@ function viewWeek() {
   <p class="stats">${S.weekLoaded ? `${filled} repas prévus sur ${total} · ${nItems} articles sur la liste d’épicerie` : "Chargement de la semaine…"}${filled ? ` · <button class="btn ghost" style="min-height:0;padding:0 4px" data-act="clear-week">Vider la semaine</button>` : ""}</p>
   <div class="days">${days}</div>`;
 }
+function dayCards(mon, today) {
+  let days = "";
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(mon, i);
+    days += `<article class="day ${iso(d) === today ? "today" : ""}"><header><span class="dname">${DAYS[i]}</span><span class="ddate">${esc(fmtDay(d))}</span></header>`;
+    for (const m of MEALS) {
+      const key = `d${i}-${m.k}`;
+      days += `<button class="slot m-${m.k}" data-slot="${key}" aria-label="${esc(DAYS[i] + " " + m.label)}"><span class="mlabel">${m.label}</span>${slotHtml(key)}</button>`;
+    }
+    days += `</article>`;
+  }
+  return days;
+}
 function itemHtml(key, it) {
   if (it.kind === "recipe") return `<span class="mval">${esc(getRecipe(it.recipeId)?.name || it.name || "Recette")}</span>`;
   if (it.kind === "leftover") return `<span class="mval"><span class="lo">Restes</span>${esc(getRecipe(it.recipeId)?.name || it.name || "")}</span>`;
@@ -534,6 +562,70 @@ function slotHtml(key) {
   const items = slotItems(key);
   if (!items.length) return `<span class="mval empty">Ajouter</span>`;
   return `<span class="mitems">${items.map((it) => itemHtml(key, it)).join("")}</span>`;
+}
+
+/* Préparer ma semaine : frigo → repas → vérifier → liste */
+const PREP_STEPS = [
+  { t: "Ton frigo", s: "Ce qu’il te reste" },
+  { t: "Tes repas", s: "Planifie la semaine" },
+  { t: "Vérifier", s: "Ce que tu as déjà" },
+  { t: "Ta liste", s: "Prête pour l’épicerie" }
+];
+function viewPrep() {
+  const mon = fromIso(S.weekId), sun = addDays(mon, 6);
+  const step = S.prepStep;
+  const nav = `<div class="stepnav">${PREP_STEPS.map((p, i) => `<button class="stp ${i < step ? "done" : ""}" data-act="prep-step" data-v="${i}" ${i === step ? 'aria-current="step"' : ""}><span class="n">${i < step ? "✓" : i + 1}</span><span class="t">${p.t}<small>${p.s}</small></span></button>`).join("")}</div>`;
+  const body = !S.weekLoaded ? `<div class="empty-state">Chargement de la semaine…</div>` : [prepFridge, prepMeals, prepCheck, prepList][step]();
+  const foot = `<div class="stepfoot">${step > 0 ? `<button class="btn" data-act="prep-step" data-v="${step - 1}">‹ Précédent</button>` : "<span></span>"}${step < 3 ? `<button class="btn primary" data-act="prep-step" data-v="${step + 1}">Suivant : ${PREP_STEPS[step + 1].t.toLowerCase()} ›</button>` : `<a class="btn primary" href="#epicerie">Partir à l’épicerie ›</a>`}</div>`;
+  return `${banner()}
+  <section class="toolbar">
+    <div class="weeknav">
+      <button class="iconbtn" data-act="prev-week" aria-label="Semaine précédente">‹</button>
+      <div><div class="eyebrow">Préparer la semaine du</div><h1>${esc(fmtDay(mon))} au ${esc(fmtDay(sun))}</h1></div>
+      <button class="iconbtn" data-act="next-week" aria-label="Semaine suivante">›</button>
+    </div>
+    ${S.weekId !== defaultWeekId() ? `<button class="btn" data-act="this-week">Semaine à préparer</button>` : ""}
+  </section>
+  <p class="sub" style="margin:-6px 0 14px">Samedi, tu planifies tes repas. Dimanche, tu fais l’épicerie avec ta liste.</p>
+  ${nav}
+  <section class="prepcard">${body}</section>
+  ${foot}`;
+}
+function prepFridge() {
+  return `<h2>Qu’est-ce qu’il te reste ?</h2>
+    <p class="sub">Note ce que tu as encore au frigo, au garde-manger et au congélateur. L’app s’en sert pour proposer des repas et ne le mettra pas sur ta liste.</p>
+    <form class="addrow" data-form="fridge"><input id="fridgeIn" placeholder="Ex. : 3 carottes, poulet, crème 35 %" value="${esc(S.fridgeDraft)}" autocomplete="off"><button class="btn primary" type="submit">Ajouter</button></form>
+    ${S.fridge.length ? `<div class="fchips">${S.fridge.map((f, i) => `<span class="fchip">${esc(f.name)}<button data-act="del-fridge" data-v="${i}" aria-label="Retirer ${esc(f.name)}">×</button></span>`).join("")}</div>` : `<p class="hint" style="margin:0">Rien de noté pour l’instant. Tu peux passer à l’étape suivante.</p>`}`;
+}
+function prepMeals() {
+  const filled = Object.keys(S.week?.slots || {}).filter((k) => slotItems(k).length).length;
+  return `<div class="prephead"><div><h2>Planifie tes repas</h2>
+      <p class="sub">${filled} repas prévus sur 21. Touche une case pour choisir une recette, écrire ou utiliser ton crayon.</p></div>
+      <div class="row"><div class="people" aria-label="Nombre de personnes"><button data-act="people" data-v="-1" aria-label="Moins de personnes">−</button><span>${S.people} pers.</span><button data-act="people" data-v="1" aria-label="Plus de personnes">+</button></div>
+      <button class="btn primary" data-act="generate">${icon("spark")}Générer ma semaine</button></div></div>
+    <div class="days">${dayCards(fromIso(S.weekId), iso(new Date()))}</div>`;
+}
+function prepCheck() {
+  const { items, notes } = groceryList();
+  if (!items.length) return `<h2>Qu’est-ce que tu as déjà ?</h2><div class="empty-state">Aucun ingrédient pour l’instant. Ajoute des recettes à l’étape « Tes repas » : leurs ingrédients apparaîtront ici.</div>`;
+  const haveN = items.filter(haveState).length;
+  const groups = AISLES.map((a) => [a, items.filter((i) => i.aisle === a).sort(byName)]).filter(([, l]) => l.length);
+  const row = (it) => { const h = haveState(it); return `<button class="hitem ${h ? "have" : ""}" data-act="have" data-v="${esc(it.key)}" aria-pressed="${h}"><span class="gtxt">${itemLabel(it) ? `<span class="gq">${esc(itemLabel(it))}</span> ` : ""}${esc(it.name)}${it.from.length ? `<span class="gfrom">${esc(it.from.join(", "))}</span>` : ""}</span><span class="pill">${h ? "J’ai déjà" : "À acheter"}</span></button>`; };
+  return `<h2>Qu’est-ce que tu as déjà ?</h2>
+    <p class="sub">Voici tout ce qu’il faut pour tes repas, ajusté pour ${S.people} personnes. Touche ce que tu as déjà à la maison : ce sera retiré de ta liste.</p>
+    <p class="stats" style="margin:0"><b>${items.length - haveN}</b> à acheter · ${haveN} déjà à la maison</p>
+    ${notes.length ? `<div class="notice" style="margin:0"><div><b>Repas écrits à la main :</b> ${notes.map((n) => esc(slotTitle(n.k) + (n.it.kind === "text" ? " (" + n.it.text + ")" : " (note au crayon)"))).join(", ")}. Leurs ingrédients ne sont pas calculés : ajoute-les ci-dessous.</div></div>` : ""}
+    <div class="aisles">${groups.map(([a, l]) => `<section class="aisle"><h3>${esc(a)}<span>${l.filter((i) => !haveState(i)).length} à acheter</span></h3>${l.map(row).join("")}</section>`).join("")}</div>
+    <form class="addrow" data-form="extra"><input id="extraIn" placeholder="Autre chose à acheter ? (ex. : café, papier de toilette)" value="${esc(S.extraDraft)}" autocomplete="off"><button class="btn primary" type="submit">Ajouter</button></form>`;
+}
+function prepList() {
+  const { items } = groceryList();
+  const buy = items.filter((i) => !haveState(i));
+  if (!buy.length) return `<h2>Ta liste d’épicerie</h2><div class="empty-state">Rien à acheter pour l’instant. Planifie des repas ou ajoute des articles à l’étape « Vérifier ».</div>`;
+  const groups = AISLES.map((a) => [a, buy.filter((i) => i.aisle === a).sort(byName)]).filter(([, l]) => l.length);
+  return `<div class="prephead"><div><h2>Ta liste est prête</h2><p class="sub">${buy.length} article${buy.length > 1 ? "s" : ""} à acheter, classés par rayon. Dimanche, ouvre l’onglet Épicerie pour cocher en magasin.</p></div>
+      <div class="row"><button class="btn" data-act="copy-list">${icon("copy")}Copier la liste</button></div></div>
+    <div class="aisles">${groups.map(([a, l]) => `<section class="aisle"><h3>${esc(a)}<span>${l.length}</span></h3><ul class="shop">${l.map((it) => `<li>${itemLabel(it) ? `<span class="gq">${esc(itemLabel(it))}</span> ` : ""}${esc(it.name)}</li>`).join("")}</ul></section>`).join("")}</div>`;
 }
 
 /* Recipes view */
@@ -597,19 +689,25 @@ function inFridge(name) {
   const b = stem(name); if (!b) return false;
   return S.fridge.some((f) => { const a = stem(parseLine(f.name)?.name || f.name); return a && (b.includes(a) || a.includes(b)); });
 }
+/* "Déjà à la maison" : choisi à l’étape Vérifier, sinon deviné avec le frigo. */
+function haveState(it) {
+  const h = S.week?.have || {};
+  if (Object.prototype.hasOwnProperty.call(h, it.key) && h[it.key] != null) return !!h[it.key];
+  return !it.extraId && inFridge(it.name);
+}
 function itemLabel(it) { return it.hasQty ? [fmtQty(it.qty, it.unit), unitLabel(it.qty, it.unit)].filter(Boolean).join(" ") : ""; }
 function viewGrocery() {
   const mon = fromIso(S.weekId);
   if (!S.weekLoaded) return `${banner()}<div class="empty-state">Chargement de la liste…</div>`;
   const { items, notes } = groceryList();
   const checked = S.week?.checked || {};
-  const fridgeItems = items.filter((i) => !i.extraId && inFridge(i.name));
+  const fridgeItems = items.filter((i) => haveState(i));
   const buy = items.filter((i) => !fridgeItems.includes(i));
   const done = buy.filter((i) => checked[i.key]).length;
   const groups = AISLES.map((a) => [a, buy.filter((i) => i.aisle === a).sort(byName)]).filter(([, l]) => l.length);
   const row = (it) => `<label class="gitem ${checked[it.key] ? "done" : ""}"><input type="checkbox" data-check="${esc(it.key)}" ${checked[it.key] ? "checked" : ""}>
     <span class="gtxt">${itemLabel(it) ? `<span class="gq">${esc(itemLabel(it))}</span> ` : ""}${esc(it.name)}${it.from.length ? `<span class="gfrom">${esc(it.from.join(", "))}</span>` : ""}</span>
-    ${it.extraId ? `<button class="xdel" data-act="del-extra" data-v="${esc(it.extraId)}" aria-label="Retirer ${esc(it.name)}">×</button>` : (inFridge(it.name) ? `<span class="tag">au frigo</span>` : "<span></span>")}</label>`;
+    ${it.extraId ? `<button class="xdel" data-act="del-extra" data-v="${esc(it.extraId)}" aria-label="Retirer ${esc(it.name)}">×</button>` : (haveState(it) ? `<span class="tag">à la maison</span>` : "<span></span>")}</label>`;
   const noteHtml = notes.length ? `<div class="notice"><div><b>Repas écrits à la main</b> : leurs ingrédients ne sont pas calculés. Ajoute ce qu’il te faut ci-dessous, ou associe-les à une recette.<br>${notes.map((n) => `<button class="btn ghost" style="min-height:0;padding:2px 0" data-slot="${n.k}">${esc(slotTitle(n.k))}${n.it.kind === "text" ? " : " + esc(n.it.text) : " : note au crayon"}</button>`).join(" · ")}</div></div>` : "";
   return `${banner()}
   <section class="toolbar">
@@ -627,7 +725,7 @@ function viewGrocery() {
   ${!items.length ? `<div class="empty-state"><h3>Ta liste est vide</h3>Planifie des recettes dans ta <a href="#semaine">semaine</a> : leurs ingrédients s’ajoutent ici automatiquement, ajustés pour ${S.people} personnes.</div>` : ""}
   <div class="aisles">
     ${groups.map(([a, l]) => `<section class="aisle"><h3>${esc(a)}<span>${l.filter((i) => checked[i.key]).length}/${l.length}</span></h3>${l.map(row).join("")}</section>`).join("")}
-    ${fridgeItems.length ? `<section class="aisle"><h3>Probablement déjà au frigo<span>${fridgeItems.length}</span></h3>${fridgeItems.map(row).join("")}</section>` : ""}
+    ${fridgeItems.length ? `<section class="aisle"><h3>Déjà à la maison<span>${fridgeItems.length}</span></h3>${fridgeItems.map(row).join("")}</section>` : ""}
   </div>`;
 }
 
@@ -1250,6 +1348,16 @@ document.addEventListener("click", async (e) => {
       S.recipes = S.recipes.filter((x) => x.id !== r.id); render(); toast("Recette supprimée");
     }); break; }
     case "copy-list": copyList(); break;
+    case "prep-step": {
+      S.prepStep = Math.max(0, Math.min(3, Number(v)));
+      try { localStorage.setItem("ma-cuisine-prep-step", String(S.prepStep)); } catch {}
+      render(); window.scrollTo(0, 0); break;
+    }
+    case "have": {
+      const it = groceryList().items.find((i) => i.key === v);
+      if (it) weekPatch({ have: { [v]: !haveState(it) } });
+      break;
+    }
     case "uncheck": { const c = {}; Object.keys(S.week?.checked || {}).forEach((k) => (c[k] = false)); weekPatch({ checked: c }); break; }
     case "del-extra": e.preventDefault(); weekPatch({ extras: (S.week?.extras || []).filter((x) => x.id !== v) }); break;
     case "del-fridge": { const items = S.fridge.filter((_, i) => i !== Number(v)); S.fridge = items; render(); setDoc("fridge/main", { items }); break; }
@@ -1298,11 +1406,13 @@ document.addEventListener("submit", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.sheet) closeSheet(); });
 window.addEventListener("hashchange", route);
-function route() { const h = location.hash.slice(1); S.tab = ["semaine", "recettes", "epicerie", "frigo"].includes(h) ? h : "semaine"; window.scrollTo(0, 0); render(); }
+function route() {
+  const h = location.hash.slice(1), wd = new Date().getDay();
+  S.tab = ["preparer", "semaine", "recettes", "epicerie", "frigo"].includes(h) ? h : (wd === 6 || wd === 0 ? "preparer" : "semaine"); window.scrollTo(0, 0); render(); }
 
 async function copyList() {
   const { items } = groceryList(); const checked = S.week?.checked || {};
-  const buy = items.filter((i) => !checked[i.key] && (i.extraId || !inFridge(i.name)));
+  const buy = items.filter((i) => !checked[i.key] && !haveState(i));
   let txt = "Épicerie – semaine du " + fmtDay(fromIso(S.weekId)) + "\n";
   for (const a of AISLES) { const l = buy.filter((i) => i.aisle === a); if (!l.length) continue; txt += "\n" + a.toUpperCase() + "\n" + l.map((i) => "☐ " + [itemLabel(i), i.name].filter(Boolean).join(" ")).join("\n") + "\n"; }
   try { await navigator.clipboard.writeText(txt); toast("Liste copiée : colle-la dans tes notes ou un message."); }

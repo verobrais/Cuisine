@@ -125,6 +125,29 @@ main { padding-block: 20px 60px; }
 .lo { display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; background: var(--surface-2); color: var(--muted); border-radius: 6px; padding: 1px 6px; margin-right: 4px; vertical-align: 1px; }
 .mitems { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mitems > * + * { border-top: 1px dashed var(--line); padding-top: 4px; }
+/* Glisser-déposer et « Pas besoin » */
+[data-drag] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.slot[data-drag] { cursor: grab; }
+.slot.isskip { background: repeating-linear-gradient(135deg, transparent 0 10px, var(--surface-2) 10px 11px); }
+.skipb { background: var(--plum-soft); color: var(--ink); }
+.mval.skip { color: var(--muted); }
+.dragging { opacity: .35; }
+[data-drop].dropover { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-soft); }
+.dragghost { position: fixed; z-index: 40; pointer-events: none; background: var(--ink); color: var(--bg); padding: 8px 12px; border-radius: 10px; box-shadow: var(--shadow); font-weight: 600; font-size: 14px; max-width: 240px; transform: translate(-50%, -130%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dragbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); background: var(--surface); border-top: 1px solid var(--line); box-shadow: var(--shadow); }
+.dragbar > div { border: 2px dashed var(--line); border-radius: 12px; padding: 16px 10px; text-align: center; font-weight: 600; }
+.dragbar small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px; margin-bottom: 14px; }
+.dropzone { border: 2px dashed var(--line); border-radius: var(--r); padding: 12px 14px; background: var(--surface); display: grid; gap: 6px; align-content: start; }
+.dropzone b { font-family: var(--f-display); font-size: 16px; }
+.dropzone .hint { margin: 0; }
+.pchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pchip { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border-radius: 999px; padding: 6px 6px 6px 12px; font-weight: 500; cursor: grab; }
+.skiprow { display: grid; gap: 6px; margin-bottom: 14px; }
+.skiprow .qchips { margin: 0; }
+.moverow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.moverow select { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 11px; padding: 10px 12px; min-height: 44px; }
+
 /* Préparer ma semaine */
 .stepnav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .stp { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; text-align: left; display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -275,6 +298,7 @@ textarea.handarea { font-family: var(--f-hand); font-size: 26px; line-height: 1.
 <main class="wrap" id="app"></main>
 <div id="overlay" class="overlay" hidden><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
 <div id="toast" class="toast" hidden role="status"></div>
+<div id="dragbar" class="dragbar" hidden><div data-drop="skip">Pas besoin de cuisiner<small>Resto, chez la famille…</small></div><div data-drop="park">Mettre de côté<small>Pour le replacer plus tard</small></div></div>
 <input type="file" id="photoInput" accept="image/*" multiple hidden>
 
 <script>
@@ -395,7 +419,7 @@ function slotItems(key, slots) {
   return v.kind ? [{ ...v, id: v.id || "i0" }] : [];
 }
 const inkKey = (key, id) => key + "|" + id;
-function itemName(it) { if (it.kind === "text") return it.text; if (it.kind === "ink") return "note au crayon"; return getRecipe(it.recipeId)?.name || it.name || "recette"; }
+function itemName(it) { if (it.kind === "skip") return "Pas besoin de cuisiner" + (it.text ? " (" + it.text + ")" : ""); if (it.kind === "text") return it.text; if (it.kind === "ink") return "note au crayon"; return getRecipe(it.recipeId)?.name || it.name || "recette"; }
 const safePng = (s) => (typeof s === "string" && s.startsWith("data:image/png;base64,") ? s : null);
 const blobUrl = (id) => (typeof id === "string" && /^[A-Za-z0-9_-]+$/.test(id) ? "/_blob/" + id : null);
 const getRecipe = (id) => S.recipes.find((r) => r.id === id);
@@ -514,7 +538,7 @@ function viewWeek() {
   const mon = fromIso(S.weekId), sun = addDays(mon, 6);
   const today = iso(new Date());
   const w = S.week || emptyWeek();
-  const total = 21, filled = Object.keys(w.slots || {}).filter((k) => slotItems(k).length).length;
+  const wc = weekCounts(), filled = wc.cook + wc.skip;
   const nItems = S.weekLoaded ? groceryList().items.length : 0;
   const wd = new Date().getDay();
   let tip = "";
@@ -535,7 +559,8 @@ function viewWeek() {
     </div>
   </section>
   ${tip}
-  <p class="stats">${S.weekLoaded ? `${filled} repas prévus sur ${total} · ${nItems} articles sur la liste d’épicerie` : "Chargement de la semaine…"}${filled ? ` · <button class="btn ghost" style="min-height:0;padding:0 4px" data-act="clear-week">Vider la semaine</button>` : ""}</p>
+  <p class="stats">${S.weekLoaded ? `${wc.cook} repas à cuisiner${wc.skip ? ` · ${wc.skip} pas besoin` : ""} · ${wc.empty} à planifier · ${nItems} articles sur la liste d’épicerie` : "Chargement de la semaine…"}${filled ? ` · <button class="btn ghost" style="min-height:0;padding:0 4px" data-act="clear-week">Vider la semaine</button>` : ""}</p>
+  ${S.weekLoaded ? planBoard() : ""}
   <div class="days">${days}</div>`;
 }
 function dayCards(mon, today) {
@@ -545,15 +570,36 @@ function dayCards(mon, today) {
     days += `<article class="day ${iso(d) === today ? "today" : ""}"><header><span class="dname">${DAYS[i]}</span><span class="ddate">${esc(fmtDay(d))}</span></header>`;
     for (const m of MEALS) {
       const key = `d${i}-${m.k}`;
-      days += `<button class="slot m-${m.k}" data-slot="${key}" aria-label="${esc(DAYS[i] + " " + m.label)}"><span class="mlabel">${m.label}</span>${slotHtml(key)}</button>`;
+      const its = slotItems(key);
+      const skip = its.some((x) => x.kind === "skip");
+      days += `<button class="slot m-${m.k} ${skip ? "isskip" : ""}" data-slot="${key}" data-drop="${key}" ${its.length ? `data-drag="slot" data-drag-id="${key}"` : ""} aria-label="${esc(DAYS[i] + " " + m.label)}"><span class="mlabel">${m.label}</span>${slotHtml(key)}</button>`;
     }
     days += `</article>`;
   }
   return days;
 }
+function weekCounts() {
+  let cook = 0, skip = 0;
+  for (let d = 0; d < 7; d++) for (const m of MEALS) {
+    const its = slotItems(`d${d}-${m.k}`);
+    if (its.some((x) => x.kind === "skip")) skip++; else if (its.length) cook++;
+  }
+  return { cook, skip, empty: 21 - cook - skip };
+}
+function planBoard() {
+  const parked = (S.week?.parked || []).filter((x) => x && x.kind);
+  return `<div class="board">
+    <div class="dropzone" data-drop="skip"><b>Pas besoin de cuisiner</b><p class="hint">Glisse un repas ici quand tu manges au resto, chez la famille ou au travail. Il ne compte plus dans ta liste d’épicerie.</p></div>
+    <div class="dropzone" data-drop="park"><b>Mis de côté${parked.length ? " · " + parked.length : ""}</b>
+      ${parked.length ? `<div class="pchips">${parked.map((it) => `<span class="pchip" data-drag="parked" data-drag-id="${esc(it.id)}">${esc(itemName(it))}<button class="xdel" data-act="del-parked" data-v="${esc(it.id)}" aria-label="Supprimer ${esc(itemName(it))}">×</button></span>`).join("")}</div><p class="hint">Glisse-les vers une case pour les replacer.</p>` : `<p class="hint">Glisse un repas ici pour le garder de côté, puis replace-le dans une autre case.</p>`}
+    </div>
+  </div>
+  <p class="hint" style="margin:-4px 0 12px">Pour échanger deux repas : garde ton doigt appuyé sur un repas, puis glisse-le sur une autre case.</p>`;
+}
 function itemHtml(key, it) {
   if (it.kind === "recipe") return `<span class="mval">${esc(getRecipe(it.recipeId)?.name || it.name || "Recette")}</span>`;
   if (it.kind === "leftover") return `<span class="mval"><span class="lo">Restes</span>${esc(getRecipe(it.recipeId)?.name || it.name || "")}</span>`;
+  if (it.kind === "skip") return `<span class="mval skip"><span class="lo skipb">Pas besoin</span>${esc(it.text || "de cuisiner")}</span>`;
   if (it.kind === "text") return `<span class="mval hand">${esc(it.text)}</span>`;
   if (it.kind === "ink") { const png = safePng(S.ink[inkKey(key, it.id)]); return png ? `<img class="inkimg" alt="Note écrite au crayon" src="${png}">` : `<span class="mval hand">…</span>`; }
   return "";
@@ -598,11 +644,12 @@ function prepFridge() {
     ${S.fridge.length ? `<div class="fchips">${S.fridge.map((f, i) => `<span class="fchip">${esc(f.name)}<button data-act="del-fridge" data-v="${i}" aria-label="Retirer ${esc(f.name)}">×</button></span>`).join("")}</div>` : `<p class="hint" style="margin:0">Rien de noté pour l’instant. Tu peux passer à l’étape suivante.</p>`}`;
 }
 function prepMeals() {
-  const filled = Object.keys(S.week?.slots || {}).filter((k) => slotItems(k).length).length;
+  const wc = weekCounts();
   return `<div class="prephead"><div><h2>Planifie tes repas</h2>
-      <p class="sub">${filled} repas prévus sur 21. Touche une case pour choisir une recette, écrire ou utiliser ton crayon.</p></div>
+      <p class="sub">${wc.cook} à cuisiner${wc.skip ? ` · ${wc.skip} pas besoin` : ""} · ${wc.empty} à planifier. Touche une case pour choisir une recette, écrire ou utiliser ton crayon.</p></div>
       <div class="row"><div class="people" aria-label="Nombre de personnes"><button data-act="people" data-v="-1" aria-label="Moins de personnes">−</button><span>${S.people} pers.</span><button data-act="people" data-v="1" aria-label="Plus de personnes">+</button></div>
       <button class="btn primary" data-act="generate">${icon("spark")}Générer ma semaine</button></div></div>
+    ${planBoard()}
     <div class="days">${dayCards(fromIso(S.weekId), iso(new Date()))}</div>`;
 }
 function prepCheck() {
@@ -823,12 +870,14 @@ function sheetSlot(st) {
   }
   return `${head(slotTitle(st.key), "Semaine du " + fmtDay(fromIso(S.weekId)) + " · " + fmtDay(date))}
     ${cur}
+    ${items.some((x) => x.kind === "skip") ? "" : `<div class="skiprow"><span class="eyebrow">Pas besoin de cuisiner ?</span><div class="qchips">${["Resto", "Chez la famille", "Lunch au travail", "Repas congelé", "On saute ce repas"].map((x) => `<button class="chip" data-act="skip" data-v="${esc(x)}">${esc(x)}</button>`).join("")}<button class="chip" data-act="skip" data-v="">Pas besoin</button></div></div>`}
     <div class="seg" role="group" aria-label="Comment ajouter">
       <button data-act="slot-tab" data-v="recettes" aria-pressed="${st.tab === "recettes"}">Mes recettes</button>
       <button data-act="slot-tab" data-v="ecrire" aria-pressed="${st.tab === "ecrire"}">Écrire</button>
       <button data-act="slot-tab" data-v="crayon" aria-pressed="${st.tab === "crayon"}">Crayon</button>
     </div>
     ${body}
+    ${items.length ? `<div class="moverow"><label for="moveTo" class="eyebrow">Échanger avec</label><select id="moveTo">${moveOptions(st.key)}</select><button class="btn" data-act="move-slot">Échanger</button></div>` : ""}
     <div class="sfoot">${items.length ? `<button class="btn danger" data-act="clear-slot">Vider ce repas</button>` : "<span></span>"}<div class="row"><button class="btn primary" data-act="close">Terminé</button></div></div>`;
 }
 function delInk(key, id) {
@@ -847,6 +896,132 @@ async function setItems(key, items) {
 const addItem = (key, o) => setItems(key, [...slotItems(key), slotVal(o)]);
 const replaceItem = (key, id, o) => setItems(key, slotItems(key).map((i) => (i.id === id ? slotVal({ ...o, id }) : i)));
 function matchRecipeByText(text) { const n = norm(text); return n ? S.recipes.find((r) => norm(r.name) === n) : null; }
+
+/* Déplacer, échanger, mettre de côté */
+function moveOptions(from) {
+  let o = "";
+  for (let d = 0; d < 7; d++) for (const m of MEALS) {
+    const k = `d${d}-${m.k}`; if (k === from) continue;
+    const its = slotItems(k);
+    o += `<option value="${k}">${esc(DAYS[d] + " · " + m.label + (its.length ? " (" + its.map(itemName).join(", ") + ")" : " (vide)"))}</option>`;
+  }
+  return o;
+}
+function inkMoves(items, from, to) {
+  return items.filter((i) => i.kind === "ink").map((i) => ({ from, to, id: i.id, png: S.ink[inkKey(from, i.id)] }));
+}
+function applyInkMoves(moves) {
+  for (const m of moves) {
+    delete S.ink[inkKey(m.from, m.id)];
+    deleteDoc("ink/" + S.weekId + "_" + m.from + "_" + m.id);
+    if (m.id === "i0") deleteDoc("ink/" + S.weekId + "_" + m.from);
+  }
+  for (const m of moves) {
+    if (!safePng(m.png)) continue;
+    S.ink[inkKey(m.to, m.id)] = m.png;
+    setDoc("ink/" + S.weekId + "_" + m.to + "_" + m.id, { weekId: S.weekId, slot: m.to, item: m.id, png: m.png });
+  }
+}
+const parkedList = () => (S.week?.parked || []).filter((x) => x && x.kind);
+const listOrNull = (its) => (its.length ? its.map(slotVal) : null);
+async function swapSlots(a, b) {
+  if (a === b) return;
+  const A = slotItems(a), B = slotItems(b);
+  applyInkMoves([...inkMoves(A, a, b), ...inkMoves(B, b, a)]);
+  await weekPatch({ slots: { [a]: listOrNull(B), [b]: listOrNull(A) } });
+  toast(B.length ? "Repas échangés : " + slotTitle(a) + " ⇄ " + slotTitle(b) : "Repas déplacé vers " + slotTitle(b));
+}
+async function markSkip(key, reason) {
+  const keep = slotItems(key).filter((i) => i.kind !== "skip");
+  applyInkMoves(inkMoves(keep, key, "parked"));
+  await weekPatch({ slots: { [key]: [slotVal({ kind: "skip", text: reason || null })] }, parked: [...parkedList(), ...keep.map(slotVal)].map(slotVal) });
+  toast(slotTitle(key) + " : pas besoin de cuisiner" + (keep.length ? ". Le repas prévu est mis de côté." : ""));
+}
+async function parkSlot(key) {
+  const its = slotItems(key), keep = its.filter((i) => i.kind !== "skip");
+  applyInkMoves(inkMoves(keep, key, "parked"));
+  await weekPatch({ slots: { [key]: null }, parked: [...parkedList(), ...keep.map(slotVal)].map(slotVal) });
+  toast(keep.length ? "Repas mis de côté" : "Case vidée");
+}
+async function unpark(id, key) {
+  const it = parkedList().find((x) => x.id === id); if (!it) return;
+  const target = slotItems(key).filter((i) => i.kind !== "skip");
+  applyInkMoves(inkMoves([it], "parked", key));
+  await weekPatch({ slots: { [key]: [...target, it].map(slotVal) }, parked: parkedList().filter((x) => x.id !== id).map(slotVal) });
+  toast(itemName(it) + " → " + slotTitle(key));
+}
+
+/* Glisser-déposer : appui long au doigt ou au crayon, glisser direct à la souris */
+const drag = { timer: 0, active: false, src: null, el: null, ghost: null, x: 0, y: 0, sx: 0, sy: 0, over: null, suppress: false, raf: 0, type: "" };
+function dragLabel(src) {
+  if (src.type === "parked") { const it = parkedList().find((x) => x.id === src.id); return it ? itemName(it) : "Repas"; }
+  return slotItems(src.id).map(itemName).join(" + ") || "Repas";
+}
+function startDrag() {
+  clearTimeout(drag.timer);
+  if (!drag.src || !S.weekLoaded) return;
+  drag.active = true;
+  drag.el?.classList.add("dragging");
+  const g = document.createElement("div"); g.className = "dragghost"; g.textContent = dragLabel(drag.src);
+  document.body.appendChild(g); drag.ghost = g; moveGhost();
+  if (drag.src.type === "slot") $("#dragbar").hidden = false;
+  try { navigator.vibrate?.(12); } catch {}
+  const loop = () => {
+    if (!drag.active) return;
+    const edge = 90;
+    if (drag.y < edge) window.scrollBy(0, -Math.ceil((edge - drag.y) / 6));
+    else if (drag.y > innerHeight - edge - ($("#dragbar").hidden ? 0 : 90) && drag.y < innerHeight - ($("#dragbar").hidden ? 0 : 90)) window.scrollBy(0, Math.ceil((drag.y - (innerHeight - edge - ($("#dragbar").hidden ? 0 : 90))) / 6));
+    updateOver();
+    drag.raf = requestAnimationFrame(loop);
+  };
+  drag.raf = requestAnimationFrame(loop);
+}
+function moveGhost() { if (drag.ghost) { drag.ghost.style.left = drag.x + "px"; drag.ghost.style.top = drag.y + "px"; } }
+function updateOver() {
+  const el = document.elementFromPoint(drag.x, drag.y)?.closest("[data-drop]") || null;
+  if (el !== drag.over) { drag.over?.classList.remove("dropover"); drag.over = el; el?.classList.add("dropover"); }
+}
+function endDrag(drop) {
+  clearTimeout(drag.timer); cancelAnimationFrame(drag.raf);
+  const wasActive = drag.active, src = drag.src, target = drag.over?.dataset.drop;
+  drag.over?.classList.remove("dropover");
+  drag.el?.classList.remove("dragging");
+  drag.ghost?.remove();
+  $("#dragbar").hidden = true;
+  Object.assign(drag, { active: false, src: null, el: null, ghost: null, over: null });
+  if (!wasActive) return;
+  drag.suppress = true; setTimeout(() => { drag.suppress = false; }, 80);
+  if (!drop || !target || !src) return;
+  if (src.type === "slot") {
+    if (target === "skip") markSkip(src.id, "");
+    else if (target === "park") parkSlot(src.id);
+    else if (target !== src.id) swapSlots(src.id, target);
+  } else if (src.type === "parked" && target !== "skip" && target !== "park") unpark(src.id, target);
+}
+document.addEventListener("pointerdown", (e) => {
+  if (drag.active || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if (e.target.closest(".xdel")) return;
+  const el = e.target.closest("[data-drag]"); if (!el || S.sheet) return;
+  drag.src = { type: el.dataset.drag, id: el.dataset.dragId }; drag.el = el; drag.type = e.pointerType;
+  drag.sx = drag.x = e.clientX; drag.sy = drag.y = e.clientY;
+  if (e.pointerType !== "mouse") drag.timer = setTimeout(startDrag, 300);
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag.src) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (!drag.active) {
+    const dist = Math.hypot(drag.x - drag.sx, drag.y - drag.sy);
+    if (drag.type === "mouse" && dist > 6) startDrag();
+    else if (drag.type !== "mouse" && dist > 10) { clearTimeout(drag.timer); drag.src = null; drag.el = null; }
+    return;
+  }
+  moveGhost(); updateOver(); e.preventDefault();
+});
+document.addEventListener("pointerup", () => { if (drag.src) endDrag(true); });
+document.addEventListener("pointercancel", () => { if (drag.src) endDrag(false); });
+document.addEventListener("touchmove", (e) => { if (drag.active) e.preventDefault(); }, { passive: false });
+document.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-drag]")) e.preventDefault(); });
+document.addEventListener("click", (e) => { if (drag.suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 /* Pencil pad */
 const pad = { eraser: false, dirty: false, w: 0, h: 0, cv: null };
@@ -1122,7 +1297,9 @@ function targetSlots(o) {
   const keys = [];
   for (let d = 0; d < 7; d++) for (const m of ["dejeuner", "diner", "souper"]) {
     const k = `d${d}-${m}`;
-    if (o.meals.includes(m) && (o.replace || !slotItems(k, cur).length)) keys.push(k);
+    const its = slotItems(k, cur);
+    if (its.some((x) => x.kind === "skip")) continue;
+    if (o.meals.includes(m) && (o.replace || !its.length)) keys.push(k);
   }
   return keys;
 }
@@ -1255,7 +1432,8 @@ document.addEventListener("click", async (e) => {
     case "clear-week": confirmBox("Vider la semaine ?", "Tous les repas de cette semaine seront retirés. Tes recettes restent dans ton livre.", "Vider la semaine", async () => {
       const slots = {}; Object.keys(S.week?.slots || {}).forEach((k) => (slots[k] = null));
       Object.keys(S.week?.slots || {}).forEach((k) => slotItems(k).filter((i) => i.kind === "ink").forEach((i) => delInk(k, i.id)));
-      await weekPatch({ slots, checked: {} }); toast("Semaine vidée");
+      parkedList().filter((i) => i.kind === "ink").forEach((i) => delInk("parked", i.id));
+      await weekPatch({ slots, checked: {}, parked: [] }); toast("Semaine vidée");
     }); break;
     case "confirm-ok": { const fn = st?.fn; closeSheet(); if (fn) await fn(); break; }
     case "slot-new": {
@@ -1357,6 +1535,13 @@ document.addEventListener("click", async (e) => {
       const it = groceryList().items.find((i) => i.key === v);
       if (it) weekPatch({ have: { [v]: !haveState(it) } });
       break;
+    }
+    case "skip": await markSkip(st.key, v); renderSheet(); break;
+    case "move-slot": { const to = $("#moveTo").value; if (to) { await swapSlots(st.key, to); closeSheet(); } break; }
+    case "del-parked": {
+      const it = parkedList().find((x) => x.id === v); if (!it) break;
+      if (it.kind === "ink") applyInkMoves([{ from: "parked", to: "parked", id: it.id, png: null }]);
+      weekPatch({ parked: parkedList().filter((x) => x.id !== v).map(slotVal) }); break;
     }
     case "uncheck": { const c = {}; Object.keys(S.week?.checked || {}).forEach((k) => (c[k] = false)); weekPatch({ checked: c }); break; }
     case "del-extra": e.preventDefault(); weekPatch({ extras: (S.week?.extras || []).filter((x) => x.id !== v) }); break;
